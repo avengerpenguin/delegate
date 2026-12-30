@@ -4,14 +4,9 @@ import sys
 import threading
 import traceback
 from pathlib import Path
-from typing import Any, AsyncGenerator
+from typing import Any
 
-from langchain.agents import AgentState
-from langchain.agents.middleware import (
-    InputAgentState,
-    OutputAgentState,
-    ToolErrorMiddleware,
-)
+from langchain.agents.middleware import ToolErrorMiddleware
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt.tool_node import ToolCallRequest
@@ -25,7 +20,6 @@ import pytest_asyncio
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
 from langchain.mcp import MCPAdapter
-from langgraph.graph.state import CompiledStateGraph
 from looper.loop import IterationReport
 from nio import (
     AsyncClient,
@@ -199,26 +193,43 @@ def on_error(exc: Exception, request: ToolCallRequest) -> str | None:
     return error_message
 
 
+@pytest.fixture
+def agent_factory(mcp_adapter, llama_model, tmp_path):
+    async def _create(checkpointer=None, extra_tools=None):
+        mcp_tools = sorted(await mcp_adapter.list_tools(), key=lambda tool: tool.name)
+        tools = [*mcp_tools, *(extra_tools or [])]
+        model = LlamaChatModel(
+            llm=llama_model,
+            temperature=0.0,
+        )
+        return create_deep_agent(
+            system_prompt=(
+                "You perform one iteration of a goal loop. Follow the user's steps in order. "
+                "Each new user message starts a new iteration. Actions in previous iterations "
+                "do not count as actions in the current iteration. "
+                "Use only tools needed for the task. A successful tool result means that step is done; "
+                "do not repeat it or check a file after writing it. "
+                "ask_user returns the user's answer: use that answer, do not ask again. "
+                "Call notify_user only if the task explicitly asks you to share a message. "
+                "Perform the requested actions before reporting; a plan is not a completed action. "
+                "Finish each iteration by calling IterationReport with summary, notify_user=false, "
+                "and sleep_seconds=0 unless the task asks you to wait. "
+                "IterationReport ends this iteration; it is not a notification tool."
+            ),
+            model=model,
+            tools=tools,
+            backend=FilesystemBackend(tmp_path),
+            middleware=[ToolErrorMiddleware(on_error)],
+            response_format=IterationReport,
+            checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
+        )
+
+    return _create
+
+
 @pytest_asyncio.fixture
-async def agent(mcp_adapter, llama_model, dummy_counter, tmp_path):
-    dummy_tool, _ = dummy_counter
-    mcp_tools = sorted(await mcp_adapter.list_tools(), key=lambda tool: tool.name)
-    model = LlamaChatModel(llm=llama_model, temperature=0.0)
-    yield create_deep_agent(
-        system_prompt=(
-            "You are an autonomous goal-seeking agent running inside an evaluation loop. "
-            "Only use tools directly required by the user's goal. "
-            "Do NOT call ask_user more than once for the same question, and do NOT call notify_user "
-            "(the loop handles completion notifications). "
-            "As soon as you have written the requested output, reply with a brief summary and stop."
-        ),
-        model=model,
-        tools=[*mcp_tools, dummy_tool],
-        backend=FilesystemBackend(tmp_path),
-        middleware=[ToolErrorMiddleware(on_error)],
-        checkpointer=InMemorySaver(),
-        response_format=IterationReport,
-    )
+async def agent(agent_factory):
+    yield await agent_factory()
 
 
 @pytest_asyncio.fixture

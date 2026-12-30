@@ -1,22 +1,36 @@
 import asyncio
-import sys
 import json
+import sys
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 import uuid
-from typing import Callable, Awaitable, Any
+
+from looper.store import SqliteGoalStore, GoalRecord
 from pydantic import BaseModel, Field
 
 
 class IterationReport(BaseModel):
-    summary: str = Field(description="Brief summary of what was done or observed in this iteration.")
+    summary: str = Field(
+        description="Concise summary of actions taken and current findings."
+    )
     notify_user: bool = Field(
         default=False,
-        description="Whether to send the summary to the user right now.",
+        description="True if the user should be sent a progress update right now.",
     )
     sleep_seconds: int = Field(
         default=0,
         ge=0,
-        description="Seconds to wait before waking up for the next iteration (0 to run immediately).",
+        description="Seconds to wait before the next check (0 to continue immediately).",
     )
+
+def _extract_report(output: dict[str, Any]) -> IterationReport:
+    raw = output.get("structured_response")
+    if isinstance(raw, IterationReport):
+        return raw
+    if isinstance(raw, dict):
+        return IterationReport.model_validate(raw)
+    return IterationReport(summary="", notify_user=False, sleep_seconds=0)
 
 async def invoke_with_stderr_stream(
     agent: Any,
@@ -116,37 +130,87 @@ async def invoke_with_stderr_stream(
 
 async def run_goal_loop(
     name: str,
-    agent,
+    agent: Any,
     check_goal: Callable[[], Awaitable[bool]],
     notify: Callable[[str], Awaitable[Any]],
-    sleep_fn = asyncio.sleep,
-    on_iteration: Callable[[IterationReport], None] | None = None,
     max_iterations: int = 50,
     thread_id: str | None = None,
-    ) -> bool:
+    store: SqliteGoalStore | None = None,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep_fn: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    on_iteration: Callable[[IterationReport], Any] | None = None,
+) -> bool:
+    tid = thread_id or str(uuid.uuid4())
+    record = (
+        store.get_or_create(tid, name, now_fn())
+        if store is not None
+        else GoalRecord(
+            thread_id=tid,
+            name=name,
+            iteration=0,
+            next_wake_at=now_fn(),
+            status="running",
+        )
+    )
+
+    if record.status == "completed":
+        return True
+
     config = {
-        "configurable": {"thread_id": thread_id or str(uuid.uuid4())},
+        "configurable": {"thread_id": tid},
         "recursion_limit": 12,
     }
-    for iteration in range(1, max_iterations + 1):
-        done = await check_goal()
-        if done:
+
+    # On startup/revival, honor any remaining persisted sleep time before running
+    remaining = (record.next_wake_at - now_fn()).total_seconds()
+    if remaining > 0:
+        await sleep_fn(remaining)
+
+    for iteration in range(record.iteration + 1, max_iterations + 1):
+        if await check_goal():
+            record.status = "completed"
+            if store is not None:
+                store.save(record)
             await notify(f"Goal complete ({name}).")
             return True
 
-        await invoke_with_stderr_stream(
+        prompt = (
+            f"Goal: {name}\nClose the gap using your tools."
+            if iteration == 1
+            else f"Iteration {iteration}/{max_iterations}: Continue working toward the goal."
+        )
+
+        output = await invoke_with_stderr_stream(
             agent,
-            {
-                "messages": [
-                    (
-                        "user",
-                        f"Loop={name} | Iteration {iteration}/{max_iterations}\n"
-                        "Close the gap using your tools.",
-                    )
-                ]
-            },
+            {"messages": [("user", prompt)]},
             config=config,
         )
 
+        report = _extract_report(output)
+        if on_iteration is not None:
+            on_iteration(report)
+
+        if report.notify_user and report.summary:
+            await notify(report.summary)
+
+        # Persist next_wake_at and iteration BEFORE sleeping so a crash mid-sleep recovers cleanly
+        record.iteration = iteration
+        record.next_wake_at = now_fn() + timedelta(seconds=report.sleep_seconds)
+        if store is not None:
+            store.save(record)
+
+        if await check_goal():
+            record.status = "completed"
+            if store is not None:
+                store.save(record)
+            await notify(f"Goal complete ({name}).")
+            return True
+
+        if report.sleep_seconds > 0 and iteration < max_iterations:
+            await sleep_fn(report.sleep_seconds)
+
+    record.status = "failed"
+    if store is not None:
+        store.save(record)
     await notify(f"Goal '{name}' -- Stopped after {max_iterations} iterations.")
     return False

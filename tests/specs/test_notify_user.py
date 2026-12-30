@@ -15,10 +15,13 @@ async def test_notify_user(agent, alice, room_id, notify_user_tool, tmp_path):
 
     agent_task = asyncio.create_task(
         run_goal_loop(
-            "Write a joke about penguins, save it in /joke.md, and call notify_user to share the joke with the user.",
+            "Call write_file to save a joke about penguins in /joke.md. "
+            "Then call notify_user once with the joke as the message. "
+            "Then call IterationReport with notify_user=false.",
             agent,
             lambda: asyncio.to_thread(joke_file.exists),
             notify=notify_user_tool,
+            sleep_fn=asyncio.sleep,
             max_iterations=5,
         )
     )

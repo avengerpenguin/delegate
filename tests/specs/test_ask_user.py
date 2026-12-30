@@ -19,10 +19,14 @@ async def test_ask_user_messages_user(agent, notify_user_tool, alice, room_id, t
 
     agent_task = asyncio.create_task(
         run_goal_loop(
-            "Ask the user for a topic (only ask once), then make up your own joke about that topic and save it to /joke.md.",
+            "Call ask_user(question='What topic should the joke be about?') once. "
+            "Use the returned answer to make up a joke about that topic. "
+            "Call write_file to save the joke to /joke.md, "
+            "then call IterationReport.",
             agent,
             lambda: asyncio.to_thread(joke_file.exists),
             notify=notify_user_tool,
+            sleep_fn=asyncio.sleep,
             max_iterations=5,
         )
     )

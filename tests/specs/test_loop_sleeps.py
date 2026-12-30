@@ -1,5 +1,3 @@
-import asyncio
-from pathlib import Path
 import pytest
 from looper.loop import IterationReport, run_goal_loop
 
@@ -26,9 +24,11 @@ async def test_agent_sleeps_when_waiting_for_external_state(agent, tmp_path):
 
     result = await run_goal_loop(
         name=(
-            "Check /build_status.txt. If STATUS is BUILDING, do not notify the user yet—"
-            "just set sleep_seconds to 900 so we check again later. "
-            "Once STATUS is PASSED, finish."
+            "First call read_file(file_path='/build_status.txt') and wait for its result. "
+            "Do not modify the file or poll again in this iteration. "
+            "Then, if the result says BUILDING, call "
+            "IterationReport(summary='Build still running', notify_user=false, sleep_seconds=900). "
+            "900 seconds is fifteen minutes. If it says PASSED, report sleep_seconds=0."
         ),
         agent=agent,
         check_goal=check_goal,
@@ -41,5 +41,6 @@ async def test_agent_sleeps_when_waiting_for_external_state(agent, tmp_path):
     assert result is True
     assert len(recorded_reports) == 1
     report = recorded_reports[0]
-    assert report.sleep_seconds > 0, report
+    assert report.sleep_seconds == 900, report
+    assert report.notify_user is False, report
     assert recorded_sleeps == [report.sleep_seconds]
