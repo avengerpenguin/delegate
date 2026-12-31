@@ -1,8 +1,9 @@
 import asyncio
 
 import pytest
-from looper.loop import run_goal_loop
 from nio import RoomMessageText, SyncResponse
+
+from delegate.loop import run_goal_loop
 
 
 @pytest.mark.asyncio

@@ -1,13 +1,26 @@
 import asyncio
 import json
 import sys
+import traceback
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
-import uuid
 
-from looper.store import SqliteGoalStore, GoalRecord
+from langgraph.prebuilt.tool_node import ToolCallRequest
 from pydantic import BaseModel, Field
+
+from .store import GoalRecord, SqliteGoalStore
+
+
+def on_error(exc: Exception, request: ToolCallRequest) -> str | None:
+    error_message = f"`{request.tool_call['name']}` failed with {type(exc).__name__}. Full info: {exc}"
+    detail = getattr(exc, "body", None) or getattr(exc, "response", None)
+    if detail is not None:
+        error_message += f" | status={getattr(exc, 'status_code', '?')} body={detail}"
+    print(f"WARNING: Tool failure: {error_message}", file=sys.stderr)
+    traceback.print_exception(exc, file=sys.stderr)
+    return error_message
 
 
 class IterationReport(BaseModel):
@@ -24,6 +37,7 @@ class IterationReport(BaseModel):
         description="Seconds to wait before the next check (0 to continue immediately).",
     )
 
+
 def _extract_report(output: dict[str, Any]) -> IterationReport:
     raw = output.get("structured_response")
     if isinstance(raw, IterationReport):
@@ -31,6 +45,7 @@ def _extract_report(output: dict[str, Any]) -> IterationReport:
     if isinstance(raw, dict):
         return IterationReport.model_validate(raw)
     return IterationReport(summary="", notify_user=False, sleep_seconds=0)
+
 
 async def invoke_with_stderr_stream(
     agent: Any,
@@ -83,7 +98,11 @@ async def invoke_with_stderr_stream(
                         if text:
                             streamed_any_tokens = True
                             if not in_text_stream:
-                                label = "[thinking]" if "thinking" in block else "[assistant]"
+                                label = (
+                                    "[thinking]"
+                                    if "thinking" in block
+                                    else "[assistant]"
+                                )
                                 out.write(f"\n{label} ")
                                 in_text_stream = True
                             out.write(text)
@@ -94,19 +113,25 @@ async def invoke_with_stderr_stream(
             msg = event["data"].get("output")
             if msg is not None:
                 if not streamed_any_tokens:
-                    reasoning = getattr(msg, "additional_kwargs", {}).get("reasoning_content")
+                    reasoning = getattr(msg, "additional_kwargs", {}).get(
+                        "reasoning_content"
+                    )
                     if reasoning:
                         _log(f"[thinking] {reasoning}")
                     if getattr(msg, "content", None):
                         _log(f"[assistant] {msg.content}")
                 tool_calls = getattr(msg, "tool_calls", None)
                 if tool_calls:
-                    _log(f"[assistant -> tool_calls] {json.dumps(tool_calls, default=str)}")
+                    _log(
+                        f"[assistant -> tool_calls] {json.dumps(tool_calls, default=str)}"
+                    )
             streamed_any_tokens = False
 
         # 3. Tool execution start & end
         elif kind == "on_tool_start":
-            _log(f"[tool -> {event['name']}] args={json.dumps(event['data'].get('input'), default=str)}")
+            _log(
+                f"[tool -> {event['name']}] args={json.dumps(event['data'].get('input'), default=str)}"
+            )
 
         elif kind == "on_tool_end":
             tool_output = event["data"].get("output")
@@ -127,6 +152,7 @@ async def invoke_with_stderr_stream(
         out.flush()
 
     return final_output
+
 
 async def run_goal_loop(
     name: str,
@@ -158,7 +184,7 @@ async def run_goal_loop(
 
     config = {
         "configurable": {"thread_id": tid},
-        "recursion_limit": 12,
+        "recursion_limit": 100,
     }
 
     # On startup/revival, honor any remaining persisted sleep time before running

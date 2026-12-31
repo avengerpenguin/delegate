@@ -1,0 +1,35 @@
+services:
+  docker:
+    image: docker:29-dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  alice:
+    build:
+      context: .
+    command: /profiles/alice.yaml
+    depends_on:
+      docker:
+        condition: service_healthy
+    volumes:
+      - ${PWD}/.profiles:/profiles
+      - ${PWD}/.delegate:/app/.delegate
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DOCKER_HOST=tcp://docker:2375
+      - TESTCONTAINERS_HOST_OVERRIDE=docker
+      - OPENAI_API_KEY=dummy
+      - OPENAI_API_BASE=http://host.docker.internal:5276/v1
+      - HOMESERVER=${MATRIX_HOMESERVER}
+      - MY_MATRIX_ID=${MY_MATRIX_ID}
+      - BOT_PASSWORD=${BOT_PASSWORD_ALICE}
+      - GITHUB_APP_ID=${GITHUB_APP_ID}
+      - GITHUB_INSTALLATION_ID=${GITHUB_INSTALLATION_ID}
+      - GITHUB_PRIVATE_KEY=${GITHUB_PRIVATE_KEY}

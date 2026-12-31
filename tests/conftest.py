@@ -2,25 +2,20 @@ import hashlib
 import hmac
 import sys
 import threading
-import traceback
 from pathlib import Path
 from typing import Any
-
-from langchain.agents.middleware import ToolErrorMiddleware
-from langchain_core.tools import tool
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.prebuilt.tool_node import ToolCallRequest
-
-from llama_cpp import Llama
-from llama_langchain_chatmodel import LlamaChatModel
 
 import httpx
 import pytest
 import pytest_asyncio
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
+from langchain.agents.middleware import ToolErrorMiddleware
 from langchain.mcp import MCPAdapter
-from looper.loop import IterationReport
+from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+from llama_cpp import Llama
+from llama_langchain_chatmodel import LlamaChatModel
 from nio import (
     AsyncClient,
     JoinResponse,
@@ -30,6 +25,8 @@ from nio import (
 )
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.waiting_utils import wait_for_logs
+
+from delegate.loop import IterationReport, on_error
 
 REGISTRATION_SHARED_SECRET = "*oU;x:ag7F,Ojyu;BdtQ8;Afdi-iMy8ax.jSEMS,rUJeaauu~X"
 ALICE_USERNAME = "alice"
@@ -135,6 +132,7 @@ def synapse_url() -> str:
         register_user(base_url, BOT_USERNAME, BOT_PASSWORD)
         yield base_url
 
+
 @pytest_asyncio.fixture
 async def mcp_adapter(synapse_url, room_id, bot):
     async with MCPAdapter(
@@ -181,16 +179,6 @@ def dummy_counter():
         return f"Counter is now {len(calls)}"
 
     return increment_counter, calls
-
-
-def on_error(exc: Exception, request: ToolCallRequest) -> str | None:
-    error_message = f"`{request.tool_call['name']}` failed with {type(exc).__name__}. Full info: {exc}"
-    detail = getattr(exc, "body", None) or getattr(exc, "response", None)
-    if detail is not None:
-        error_message += f" | status={getattr(exc, 'status_code', '?')} body={detail}"
-    print(f"WARNING: Tool failure: {error_message}", file=sys.stderr)
-    traceback.print_exception(exc, file=sys.stderr)
-    return error_message
 
 
 @pytest.fixture

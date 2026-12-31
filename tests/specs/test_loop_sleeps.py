@@ -1,5 +1,6 @@
 import pytest
-from looper.loop import IterationReport, run_goal_loop
+
+from delegate.loop import IterationReport, run_goal_loop
 
 
 async def print_notify(msg: str) -> None:

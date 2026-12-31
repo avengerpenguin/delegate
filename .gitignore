@@ -3,3 +3,7 @@ venv
 *.egg-info
 .idea
 __pycache__
+.delegate
+.profiles
+compose.yml
+.envrc.local

@@ -5,7 +5,8 @@ from deepagents.backends import FilesystemBackend
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.agents import create_agent
 from llama_langchain_chatmodel import LlamaChatModel
-from looper.loop import IterationReport, run_goal_loop
+
+from delegate.loop import IterationReport, run_goal_loop
 
 
 async def print_notify(msg: str) -> None:
@@ -55,7 +56,9 @@ async def test_multi_iteration_staged_goal(llama_model, tmp_path):
     second_task_released = False
     recorded_reports: list[IterationReport] = []
 
-    instruction_file.write_text('Create /first.txt with exactly the quoted text "one".\n')
+    instruction_file.write_text(
+        'Create /first.txt with exactly the quoted text "one".\n'
+    )
 
     async def check_goal() -> bool:
         nonlocal second_task_released

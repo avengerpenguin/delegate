@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0", "setuptools-scm", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "delegate"
+name = "autodelegate"
 dynamic = ["version"]
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
@@ -12,6 +12,9 @@ dependencies = [
     "deepagents",
     "matrix-bot-mcp",
     "langgraph-checkpoint-sqlite",
+    "langchain-openai",
+    "typer",
+    "PyGithub",
 ]
 
 [project.optional-dependencies]
@@ -27,6 +30,9 @@ dev = [
     "llama-cpp-python",
 ]
 
+[tool.release]
+major = 0
+
 [tool.pytest]
 addopts = [
     "--pikachu",
@@ -35,15 +41,3 @@ addopts = [
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "TID", "PTH", "PT", "UP", "BLE"]
-
-[tool.ruff.lint.flake8-tidy-imports.banned-api]
-"unittest.mock".msg = "Mocks are banned in app code and tests/specs/. Use I/O boundary tools instead."
-"pytest.MonkeyPatch".msg = "Do not use MonkeyPatch in acceptance specs."
-
-[tool.ruff.lint.per-file-ignores]
-# Allow mocks in regular unit tests, EXCEPT inside tests/specs/
-"tests/*.py" = ["TID251"]
-"tests/!(specs)/**/*.py" = ["TID251"]

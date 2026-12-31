@@ -1,7 +1,8 @@
 import asyncio
 
 import pytest
-from looper.loop import run_goal_loop
+
+from delegate.loop import run_goal_loop
 
 
 async def print_notify(msg: str) -> None:

@@ -1,16 +1,19 @@
 import asyncio
 
 import pytest
-from looper.loop import run_goal_loop
 from nio import (
     RoomMessageText,
     RoomSendResponse,
     SyncResponse,
 )
 
+from delegate.loop import run_goal_loop
+
 
 @pytest.mark.asyncio
-async def test_ask_user_messages_user(agent, notify_user_tool, alice, room_id, tmp_path):
+async def test_ask_user_messages_user(
+    agent, notify_user_tool, alice, room_id, tmp_path
+):
     joke_file = tmp_path / "joke.md"
 
     # Establish alice's baseline sync token so we only see new messages from the bot

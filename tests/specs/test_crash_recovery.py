@@ -1,9 +1,11 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+
 import pytest
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-from looper.loop import run_goal_loop
-from looper.store import SqliteGoalStore
+
+from delegate.loop import run_goal_loop
+from delegate.store import SqliteGoalStore
 
 
 async def print_notify(msg: str) -> None:
@@ -25,7 +27,7 @@ class FakeClock:
 async def test_crash_recovery_honors_persisted_wake_time(
     mcp_adapter, llama_model, tmp_path, agent_factory
 ):
-    db_path = tmp_path / "looper.db"
+    db_path = tmp_path / "delegate.db"
     build_file = tmp_path / "build_status.txt"
     build_file.write_text("STATUS: BUILDING\n")
 
