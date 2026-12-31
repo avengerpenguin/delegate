@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 from deepagents import create_deep_agent
 from deepagents.backends import CompositeBackend, LocalShellBackend, StateBackend
+from fastmcp import Client
 from github import Auth, GithubException, GithubIntegration
 from github.Installation import Installation
 from langchain.agents.middleware import ToolErrorMiddleware
@@ -35,6 +36,8 @@ from typer import Typer
 
 from .loop import IterationReport, on_error, run_goal_loop
 from .store import SqliteGoalStore
+
+MCP_REQUEST_TIMEOUT_SECONDS = 3600
 
 app = Typer()
 
@@ -216,7 +219,7 @@ async def main(profile: Profile, client: AsyncClient):
     integration = GithubIntegration(auth=app_auth)
     installation: Installation = integration.get_app_installation(installation_id)
     token = integration.get_access_token(installation_id).token
-    os.environ["GITHUB_TOKEN"] = token
+    # os.environ["GITHUB_TOKEN"] = token
 
     model = ChatOpenAI(
         model=profile.model,
@@ -281,7 +284,9 @@ async def main(profile: Profile, client: AsyncClient):
     goal_store = SqliteGoalStore(state_dir / "goals.db")
 
     async with (
-        MCPAdapter({"mcpServers": servers}) as adapter,
+        MCPAdapter(
+            Client({"mcpServers": servers}, timeout=MCP_REQUEST_TIMEOUT_SECONDS)
+        ) as adapter,
         AsyncSqliteSaver.from_conn_string(
             str(state_dir / "checkpointer.db")
         ) as checkpointer,
@@ -292,19 +297,31 @@ async def main(profile: Profile, client: AsyncClient):
         async def matrix_notify(msg: str) -> None:
             await tools_by_name["notify_user"].ainvoke({"message": msg})
 
+        backend = CompositeBackend(
+            default=LocalShellBackend(
+                root_dir="/",
+                inherit_env=False,
+                # or True if you intentionally expose env vars to tools
+                env={
+                    "PATH": os.environ["PATH"],
+                    "HOME": str(workspace_dir.resolve()),
+                    "GITHUB_TOKEN": token,
+                },
+                virtual_mode=True,
+            ),
+            routes={
+                "/conversation_history/": StateBackend(),
+                "/large_tool_results/": StateBackend(),
+            },
+        )
+
         agent = create_deep_agent(
-            system_prompt=profile.system,
+            system_prompt=profile.system
+            + f"\n\nYour repositories live under {workspace_dir.resolve()}—always scope ls, glob, and grep to that directory."
+            + "\nAlways use read_file and edit_file to read and modify files—never use execute with python3 << 'PYEOF', sed, or heredocs to edit code.",
             model=model,
             tools=tools,
-            backend=CompositeBackend(
-                default=LocalShellBackend(
-                    root_dir=workspace_dir, inherit_env=True, virtual_mode=False
-                ),
-                routes={
-                    "/conversation_history/": StateBackend(),
-                    "/large_tool_results/": StateBackend(),
-                },
-            ),
+            backend=backend,
             middleware=[ToolErrorMiddleware(on_error)],
             response_format=IterationReport,
             checkpointer=checkpointer,
@@ -326,7 +343,7 @@ async def main(profile: Profile, client: AsyncClient):
             ),
             notify=matrix_notify,
             store=goal_store,
-            thread_id=f"{profile.name}-failing-repos",
+            thread_id=f"{profile.name}-failing-repos-2",
         )
 
 

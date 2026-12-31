@@ -10,6 +10,7 @@ import pytest
 import pytest_asyncio
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
+from fastmcp import Client
 from langchain.agents.middleware import ToolErrorMiddleware
 from langchain.mcp import MCPAdapter
 from langchain_core.tools import tool
@@ -26,6 +27,7 @@ from nio import (
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.waiting_utils import wait_for_logs
 
+from delegate.__main__ import MCP_REQUEST_TIMEOUT_SECONDS
 from delegate.loop import IterationReport, on_error
 
 REGISTRATION_SHARED_SECRET = "*oU;x:ag7F,Ojyu;BdtQ8;Afdi-iMy8ax.jSEMS,rUJeaauu~X"
@@ -136,23 +138,26 @@ def synapse_url() -> str:
 @pytest_asyncio.fixture
 async def mcp_adapter(synapse_url, room_id, bot):
     async with MCPAdapter(
-        {
-            "mcpServers": {
-                "matrix": {
-                    "transport": "stdio",
-                    "command": sys.executable,
-                    "args": ["-m", "matrix_bot_mcp"],
-                    "cwd": str(Path(__file__).parents[2]),
-                    "env": {
-                        "HOMESERVER": synapse_url,
-                        "USER_ID": bot.user_id,
-                        "ROOM_ID": room_id,
-                        "ACCESS_TOKEN": bot.access_token,
-                        "DEVICE_ID": bot.device_id,
-                    },
+        Client(
+            {
+                "mcpServers": {
+                    "matrix": {
+                        "transport": "stdio",
+                        "command": sys.executable,
+                        "args": ["-m", "matrix_bot_mcp"],
+                        "cwd": str(Path(__file__).parents[2]),
+                        "env": {
+                            "HOMESERVER": synapse_url,
+                            "USER_ID": bot.user_id,
+                            "ROOM_ID": room_id,
+                            "ACCESS_TOKEN": bot.access_token,
+                            "DEVICE_ID": bot.device_id,
+                        },
+                    }
                 }
-            }
-        }
+            },
+            timeout=MCP_REQUEST_TIMEOUT_SECONDS,
+        )
     ) as adapter:
         yield adapter
 
