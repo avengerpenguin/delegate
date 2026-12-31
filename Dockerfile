@@ -12,7 +12,8 @@ RUN gh config set git_protocol https --host github.com \
     && git config --system --add credential.https://github.com.helper '!gh auth git-credential'
 
 COPY pyproject.toml ./
-RUN pip install --upgrade pip setuptools && \
+ENV SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AUTODELEGATE=0.0.0.0
+RUN pip install --upgrade pip setuptools setuptools-scm && \
     pip install .
 
 COPY . .
