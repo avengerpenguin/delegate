@@ -30,6 +30,8 @@ dev = [
     "llama-cpp-python",
 ]
 
+[tool.setuptools_scm]
+
 [tool.release]
 major = 0
 
