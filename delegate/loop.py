@@ -184,7 +184,7 @@ async def run_goal_loop(
 
     config = {
         "configurable": {"thread_id": tid},
-        "recursion_limit": 100,
+        "recursion_limit": 200,
     }
 
     # On startup/revival, honor any remaining persisted sleep time before running

@@ -332,6 +332,7 @@ async def main(profile: Profile, client: AsyncClient):
             name=(
                 "Find and fix via PR all repos with failing checks on the default branch. "
                 "If a PR exists, notify the user via tools to get them to merge it as you cannot merge yourself. "
+                "Make sure to check CI checks and comments on PRs in case there's feedback. "
                 f"Repos known to be failing: {', '.join(failing)}\n\n"
                 "Note any Python repo might need modernising to follow patterns in the standard template at avengerpenguin/python-template\n"
                 "Ensure you do `pre-commit install` on any fresh git checkout that uses pre-commit.\n"
